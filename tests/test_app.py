@@ -1,0 +1,166 @@
+"""The app driving real child processes: a PTY on POSIX, ConPTY on Windows."""
+
+import asyncio
+import sys
+import time
+
+import pytest
+
+from quadterm.app import QuadTerm
+from quadterm.config import PaneSpec
+from quadterm.terminal import Terminal
+
+# Prints its size, then echoes each line it is given; "quit" exits with status 3.
+CHILD = """\
+import shutil, sys
+print("ready", flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if line == "quit":
+        sys.exit(3)
+    if line == "size":
+        size = shutil.get_terminal_size()
+        print(f"size={size.columns}x{size.lines}", flush=True)
+    else:
+        print(f"got<{line}>", flush=True)
+"""
+
+
+@pytest.fixture
+def app(tmp_path):
+    script = tmp_path / "child.py"
+    script.write_text(CHILD)
+    command = f'"{sys.executable}" "{script}"'
+    return QuadTerm([PaneSpec(f"pane {n}", command) for n in range(1, 5)])
+
+
+def text(terminal: Terminal) -> str:
+    return "\n".join(line.rstrip() for line in terminal.screen_model.display)
+
+
+async def until(pilot, condition, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, [text(t) for t in pilot.app.query(Terminal)]
+        await asyncio.sleep(0.05)
+        await pilot.pause()
+
+
+async def ready(pilot):
+    await until(pilot, lambda: all("ready" in text(t) for t in pilot.app.query(Terminal)))
+    return list(pilot.app.query(Terminal))
+
+
+async def type_line(pilot, line):
+    await pilot.press(*line, "enter")
+
+
+async def test_four_live_panes_and_input_goes_to_the_focused_one(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        assert len(panes) == 4 and app.focused is panes[0]
+        await type_line(pilot, "first")
+        await until(pilot, lambda: "got<first>" in text(panes[0]))
+        await pilot.press("ctrl+b", "4")
+        await type_line(pilot, "last")
+        await until(pilot, lambda: "got<last>" in text(panes[3]))
+        assert not any("got<" in text(t) for t in panes[1:3])
+
+
+async def test_moving_between_panes(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        for key, expected in [("right", 1), ("down", 3), ("left", 2), ("up", 0), ("o", 1)]:
+            await pilot.press("ctrl+b", key)
+            assert app.focused is panes[expected], key
+        await pilot.click("#pane-3")
+        assert app.focused is panes[2]
+
+
+async def test_broadcast(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        await pilot.press("ctrl+b", "b")
+        await type_line(pilot, "all")
+        await until(pilot, lambda: all("got<all>" in text(t) for t in panes))
+
+
+async def test_zoom_resizes_the_child(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        small = tuple(panes[0].content_size)
+        await pilot.press("ctrl+b", "z")
+        await until(pilot, lambda: panes[0].content_size.width > small[0])
+        assert [t.display for t in panes] == [True, False, False, False]
+        big = panes[0].content_size
+        await type_line(pilot, "size")
+        await until(pilot, lambda: f"size={big.width}x{big.height}" in text(panes[0]))
+        await pilot.press("ctrl+b", "z")
+        await until(pilot, lambda: tuple(panes[0].content_size) == small)
+        assert all(t.display for t in panes)
+
+
+async def test_exit_status_then_enter_restarts(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        await type_line(pilot, "quit")
+        await until(pilot, lambda: panes[0].status is not None)
+        assert panes[0].status == 3
+        assert "exited 3" in str(panes[0].border_subtitle)
+        await pilot.press("enter")
+        await until(pilot, lambda: panes[0].status is None and "ready" in text(panes[0]))
+
+
+async def test_restart_replaces_the_process(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        old = panes[0].process
+        await pilot.press("ctrl+b", "r")
+        await until(pilot, lambda: panes[0].process is not old and "ready" in text(panes[0]))
+        await until(pilot, lambda: old.finished or old.exit_status is not None)
+
+
+async def test_terminal_shortcuts_do_not_quit_but_prefix_q_does(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        await pilot.press("ctrl+q", "ctrl+p")
+        assert app.is_running and len(app.screen_stack) == 1
+        processes = [t.process for t in panes]
+        await pilot.press("ctrl+b", "q")
+        await pilot.pause()
+    await asyncio.sleep(0.5)
+    assert all(p.exit_status is not None for p in processes)
+
+
+async def test_help_opens_and_closes(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        await ready(pilot)
+        await pilot.press("ctrl+b", "question_mark")
+        assert len(app.screen_stack) == 2
+        await pilot.press("x")
+        assert len(app.screen_stack) == 1
+
+
+async def test_scrollback_view(tmp_path):
+    script = tmp_path / "many.py"
+    script.write_text("for n in range(200): print(f'row{n}')\ninput()\n")
+    spec = PaneSpec("a", f'"{sys.executable}" "{script}"')
+    app = QuadTerm([spec] * 4)
+    async with app.run_test(size=(100, 30)) as pilot:
+        pane = app.query_one("#pane-1", Terminal)
+        await until(pilot, lambda: "row199" in text(pane))
+        await pilot.press("ctrl+b", "pageup")
+        assert pane.offset_lines > 0
+        shown = pane.render_line(0).text.strip()
+        assert shown.startswith("row") and shown != text(pane).splitlines()[0]
+        await pilot.press("enter")
+        assert pane.offset_lines == 0
+
+
+async def test_missing_folder_is_reported_in_the_pane(tmp_path):
+    spec = PaneSpec("a", None, str(tmp_path / "nope"))
+    app = QuadTerm([spec] * 4)
+    async with app.run_test(size=(100, 30)) as pilot:
+        pane = app.query_one("#pane-1", Terminal)
+        await until(pilot, lambda: pane.status == 127)
+        assert "no such directory" in text(pane).replace("\n", "")

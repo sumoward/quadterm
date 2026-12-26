@@ -1,0 +1,137 @@
+import pytest
+
+from quadterm import emulator
+from quadterm.keys import encode_key
+from quadterm.pty import split_program
+
+
+def make(columns=10, rows=4):
+    replies = []
+    return emulator.Emulator(columns, rows, replies.append), replies
+
+
+def lines(term):
+    return [line.rstrip() for line in term.screen.display]
+
+
+def test_private_marker_sequences_do_not_leak_or_restyle():
+    term, _ = make()
+    term.feed("\x1b[>4;2m\x1b[>1u\x1b[<u\x1b[?u\x1b[2 q\x1b[?2026$p\x1bP+q544e\x1b\\ok")
+    assert lines(term)[0] == "ok"
+    assert not term.screen.cursor.attrs.underscore
+
+
+@pytest.mark.parametrize("size", [1, 3, 7])
+def test_sequences_split_across_reads(size):
+    data = "\x1b]0;title\x07\x1b[31mred\x1b[0m\x1b[>q \x1b(Bend"
+    term, _ = make()
+    for start in range(0, len(data), size):
+        term.feed(data[start : start + size])
+    assert lines(term)[0] == "red end"
+    assert term.screen.buffer[0][0].fg == "red"
+
+
+def test_colon_colours():
+    term, _ = make()
+    term.feed("\x1b[38:2::1:2:3;4:3ma\x1b[4:0mb")
+    first, second = term.screen.buffer[0][0], term.screen.buffer[0][1]
+    assert (first.fg, first.underscore, second.underscore) == ("010203", True, False)
+
+
+def test_scrollback_and_clear():
+    term, _ = make()
+    term.feed("".join(f"{n}\r\n" for n in range(8)))
+    assert lines(term) == ["5", "6", "7", ""]
+    assert len(term.screen.history) == 5
+    term.feed("\x1b[3J")
+    assert not term.screen.history and lines(term)[0] == "5"
+
+
+def test_alternate_screen_restores_the_primary():
+    term, _ = make()
+    term.feed("shell$ \x1b[?1049h\x1b[Hfull screen\r\n\r\n\r\n\r\n\r\n")
+    assert term.screen.alternate and not term.screen.history
+    term.feed("\x1b[?1049l")
+    assert lines(term)[0] == "shell$" and term.screen.cursor.x == 7
+
+
+def test_scroll_and_repeat_sequences():
+    term, _ = make()
+    term.feed("a\r\nb\r\nc\r\nd\x1b[2S")
+    assert lines(term) == ["c", "d", "", ""]
+    term.feed("\x1b[1T")
+    assert lines(term) == ["", "c", "d", ""]
+    term.feed("\x1b[H-\x1b[4b")
+    assert lines(term)[0] == "-----"
+
+
+def test_moving_off_the_last_column_clears_the_pending_wrap():
+    # What Copilot CLI does to draw a border up to the edge and then move up.
+    term, _ = make()
+    term.feed("\r\n\r\n123456789\x1b[?7l0\x1b[?7h\x1b[2A|")
+    assert lines(term) == ["         |", "", "1234567890", ""]
+
+
+def test_queries_are_answered():
+    term, replies = make()
+    term.feed("ab\x1b[6n\x1b[c\x1b]11;?\x07")
+    assert replies == ["\x1b[1;3R", "\x1b[?6c", "\x1b]11;rgb:1a1a/1818/1717\x1b\\"]
+
+
+def test_erase_paints_the_whole_background():
+    term, _ = make()
+    term.feed("\x1b[44m\x1b[2J")
+    assert term.screen.buffer[3][9].bg == "blue"
+
+
+def test_resize_keeps_the_cursor_line_and_brings_it_back():
+    term, _ = make(10, 6)
+    term.feed("1\r\n2\r\n3\r\n4\r\n5\r\n6")
+    term.screen.resize(3, 10)
+    assert lines(term) == ["4", "5", "6"]
+    term.screen.resize(6, 10)
+    assert lines(term) == ["1", "2", "3", "4", "5", "6"]
+    assert term.screen.cursor.y == 5
+
+
+def test_shrinking_a_mostly_empty_screen_keeps_the_top():
+    term, _ = make(10, 10)
+    term.feed("$ ")
+    term.screen.resize(4, 8)
+    assert lines(term)[0] == "$"
+
+
+@pytest.mark.parametrize(
+    "key, character, expected",
+    [
+        ("a", "a", "a"),
+        ("A", "A", "A"),
+        ("question_mark", "?", "?"),
+        ("enter", "\r", "\r"),
+        ("shift+enter", None, "\x1b\r"),
+        ("backspace", "\x7f", "\x7f"),
+        ("ctrl+c", "\x03", "\x03"),
+        ("ctrl+q", None, "\x11"),
+        ("ctrl+@", "\x00", "\x00"),
+        ("ctrl+underscore", "\x1f", "\x1f"),
+        ("alt+d", "d", "\x1bd"),
+        ("shift+tab", None, "\x1b[Z"),
+        ("up", None, "\x1b[A"),
+        ("ctrl+left", None, "\x1b[1;5D"),
+        ("delete", None, "\x1b[3~"),
+        ("f1", None, "\x1bOP"),
+        ("f12", None, "\x1b[24~"),
+        ("ctrl+f13", None, ""),
+    ],
+)
+def test_keys(key, character, expected):
+    assert encode_key(key, character) == expected
+
+
+def test_application_cursor_keys():
+    assert encode_key("up", None, app_cursor=True) == "\x1bOA"
+
+
+def test_split_program():
+    assert split_program(r'"C:\a b\cmd.exe" /d /c "x"') == (r"C:\a b\cmd.exe", ' /d /c "x"')
+    assert split_program(r'"C:\pwsh.exe"') == (r"C:\pwsh.exe", None)

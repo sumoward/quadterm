@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "quadterm"
+dynamic = ["version"]
+description = "Four live terminals in a framed 2x2 grid, written in Python with Textual"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "sumoward" }]
+keywords = ["terminal", "multiplexer", "tui", "textual", "copilot"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Terminals",
+]
+dependencies = [
+    "textual>=8,<9",
+    "pyte>=0.8.2,<0.9",
+    "platformdirs>=3.6",
+    "pywinpty>=2.0.14; sys_platform == 'win32'",
+    "tomli>=2; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff", "build", "twine"]
+
+[project.urls]
+Homepage = "https://github.com/sumoward/quadterm"
+
+[project.scripts]
+quadterm = "quadterm.cli:main"
+
+[tool.hatch.version]
+path = "src/quadterm/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "quadterm.example.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
