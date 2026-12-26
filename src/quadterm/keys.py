@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from textual.keys import key_to_character
+
 _CURSOR = {"up": "A", "down": "B", "right": "C", "left": "D", "home": "H", "end": "F"}
 _TILDE = {
     "insert": 2,
@@ -27,6 +29,15 @@ _CONTROL = {
     "right_square_bracket": "\x1d",
     "circumflex_accent": "\x1e",
     "underscore": "\x1f",
+}
+# Textual's own short names, which its key_to_character does not all reverse.
+_RENAMED = {
+    "slash": "/",
+    "backslash": "\\",
+    "at": "@",
+    "minus": "-",
+    "plus": "+",
+    "underscore": "_",
 }
 _PLAIN = {"enter": "\r", "tab": "\t", "escape": "\x1b", "backspace": "\x7f", "space": " "}
 
@@ -60,6 +71,8 @@ def encode_key(key: str, character: str | None, app_cursor: bool = False) -> str
         return prefix + _CONTROL[name] if name in _CONTROL else ""
     if name in _PLAIN:
         return prefix + _PLAIN[name]
+    if alt and not character:
+        character = _RENAMED.get(name) or key_to_character(name)
     if character and character.isprintable():
         return prefix + character
     if len(name) == 1:
