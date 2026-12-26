@@ -65,6 +65,14 @@ def test_scroll_and_repeat_sequences():
     assert lines(term)[0] == "-----"
 
 
+@pytest.mark.parametrize("chunks", [("AB\r\n\x1b[2b",), ("AB", "\r", "\n\x1b[2b")])
+def test_repeat_keeps_the_last_printable_character_across_chunks(chunks):
+    term, _ = make()
+    for chunk in chunks:
+        term.feed(chunk)
+    assert lines(term) == ["AB", "BB", "", ""]
+
+
 def test_moving_off_the_last_column_clears_the_pending_wrap():
     # What Copilot CLI does to draw a border up to the edge and then move up.
     term, _ = make()

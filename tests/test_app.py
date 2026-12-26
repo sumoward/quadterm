@@ -113,6 +113,18 @@ async def test_exit_status_then_enter_restarts(app):
         await until(pilot, lambda: panes[0].status is None and "ready" in text(panes[0]))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY UTF-8 decoder")
+@pytest.mark.parametrize(("output", "expected"), [("61c3a9", "aé"), ("61c3", "a\ufffd"), ("", "")])
+async def test_posix_pty_decodes_final_output(output, expected):
+    command = f""" "{sys.executable}" -c "import os; os.write(1, bytes.fromhex('{output}'))" """
+    app = QuadTerm([PaneSpec("pane", command)] * 4)
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = app.query_one("#pane-1", Terminal)
+        await until(pilot, lambda: pane.status is not None)
+        assert pane.status == 0
+        assert text(pane).strip() == expected
+
+
 async def test_restart_replaces_the_process(app):
     async with app.run_test(size=(120, 40)) as pilot:
         panes = await ready(pilot)

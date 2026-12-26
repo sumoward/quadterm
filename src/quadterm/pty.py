@@ -161,6 +161,8 @@ class PosixPty(BasePty):
             if not data:
                 break
             self._push(decoder.decode(data))
+        if tail := decoder.decode(b"", final=True):
+            self._push(tail)
         # This thread owns the descriptor, so its number cannot be reused under a read.
         with self._fd_lock:
             os.close(fd)

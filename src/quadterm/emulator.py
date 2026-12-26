@@ -238,8 +238,7 @@ class Emulator:
     def _text(self, text: str) -> None:
         if text:
             self._stream.feed(text)
-            if text[-1].isprintable():
-                self._last = text[-1]
+            self._last = next((char for char in reversed(text) if char.isprintable()), self._last)
 
     def _sequence(self, match: re.Match) -> None:
         screen = self.screen
