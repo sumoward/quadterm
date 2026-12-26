@@ -95,7 +95,7 @@ class Terminal(Widget, can_focus=True):
         self.status: int | None = None
         self.offset_lines = 0
         self._mouse_cell = None
-        self._held = 0  # the button pressed in this pane and reported to its program
+        self._held: set[int] = set()  # pressed here and reported to the program
         self.border_title = Content(f"{number} · {spec.name}")
 
     @property
@@ -211,11 +211,14 @@ class Terminal(Widget, can_focus=True):
 
     # Mouse: forwarded to programs that ask for it, otherwise the wheel scrolls.
 
+    def _tracking_mouse(self) -> bool:
+        tracking = (emulator.MOUSE_CLICK, emulator.MOUSE_DRAG, emulator.MOUSE_MOTION)
+        return self.alive and any(mode in self.screen_model.mode for mode in tracking)
+
     def _mouse_report(self, event: events.MouseEvent, button: int, released: bool = False) -> bool:
         mode = self.screen_model.mode
-        tracking = (emulator.MOUSE_CLICK, emulator.MOUSE_DRAG, emulator.MOUSE_MOTION)
         position = self._mouse_position(event)
-        if not self.alive or position is None or not any(m in mode for m in tracking):
+        if position is None or not self._tracking_mouse():
             return False
         x, y = position.x + 1, position.y + 1
         if emulator.MOUSE_SGR in mode:
@@ -233,22 +236,39 @@ class Terminal(Widget, can_focus=True):
         width, height = self.content_size
         return Offset(min(max(x, 0), width - 1), min(max(y, 0), height - 1))
 
+    def post_message(self, message: Message) -> bool:
+        # Capture as the press is routed, not when it is handled: a release arriving in the
+        # same read would otherwise go elsewhere and leave the mouse captured.
+        if isinstance(message, events.MouseDown) and 1 <= message.button <= 3:
+            if self._tracking_mouse():
+                self.capture_mouse()
+        return super().post_message(message)
+
     def on_mouse_down(self, event: events.MouseDown) -> None:
         self.focus()
         self._mouse_cell = event.get_content_offset(self)
         if 1 <= event.button <= 3 and self._mouse_report(event, event.button - 1):
-            self._held = event.button
-            self.capture_mouse()
-
-    def on_mouse_up(self, event: events.MouseUp) -> None:
-        if self._held and event.button == self._held:
-            self._mouse_report(event, event.button - 1, released=True)
-            self._held = 0
+            self._held.add(event.button)
+        elif not self._held:
             self.release_mouse()
 
+    def on_mouse_up(self, event: events.MouseUp) -> None:
+        if event.button in self._held:
+            self._release(event, event.button)
+        if not self._held:
+            self.release_mouse()
+
+    def _release(self, event: events.MouseEvent, button: int) -> None:
+        self._mouse_report(event, button - 1, released=True)
+        self._held.discard(button)
+
     def on_mouse_move(self, event: events.MouseMove) -> None:
-        if event.button and event.button != self._held:
+        if event.button and event.button not in self._held:
             return  # pressed somewhere else, so this program never saw the press
+        if not event.button and self._held:  # the release got lost, e.g. outside the window
+            for button in sorted(self._held):
+                self._release(event, button)
+            self.release_mouse()
         mode = self.screen_model.mode
         button = event.button - 1 if event.button else 3  # 3: none held
         if emulator.MOUSE_MOTION not in mode and (emulator.MOUSE_DRAG not in mode or button == 3):

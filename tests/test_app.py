@@ -298,3 +298,59 @@ async def test_default_panes_run_copilot_when_it_is_installed(tmp_path, monkeypa
         panes = list(app.query(Terminal))
         await until(pilot, lambda: all("fake-copilot" in text(t) for t in panes))
         assert all(str(t.border_subtitle) == "copilot" for t in panes)
+
+
+def track_mouse(*panes):
+    sent = {pane: [] for pane in panes}
+    for pane in panes:
+        pane.process.write = sent[pane].append
+        pane.emulator.feed("\x1b[?1002h\x1b[?1006h")
+    return sent
+
+
+def post_mouse(app, kind, pane, x, button):
+    at = (pane.content_region.x + x, pane.content_region.y)
+    app.post_message(kind(None, *at, 0, 0, button, False, False, False, *at))
+
+
+async def test_release_arriving_with_the_press_does_not_leave_the_mouse_captured(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        first, second = (await ready(pilot))[:2]
+        sent = track_mouse(first, second)
+        post_mouse(app, events.MouseDown, first, 0, 1)
+        post_mouse(app, events.MouseUp, second, 5, 1)
+        await pilot.pause()
+        assert len(sent[first]) == 2 and sent[first][1].endswith("m")
+        assert app.mouse_captured is None
+        post_mouse(app, events.MouseDown, second, 0, 1)
+        post_mouse(app, events.MouseUp, second, 0, 1)
+        await pilot.pause()
+        assert sent[second] == ["\x1b[<0;1;1M", "\x1b[<0;1;1m"]
+
+
+async def test_every_held_button_gets_its_release(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = track_mouse(pane)[pane]
+        for kind, button in [
+            (events.MouseDown, 1),
+            (events.MouseDown, 3),
+            (events.MouseUp, 1),
+            (events.MouseUp, 3),
+        ]:
+            post_mouse(app, kind, pane, 0, button)
+            await pilot.pause()
+        assert sent == [f"\x1b[<{r}" for r in ("0;1;1M", "2;1;1M", "0;1;1m", "2;1;1m")]
+        assert app.mouse_captured is None
+
+
+async def test_a_release_that_never_arrived_is_made_up_on_the_next_move(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = track_mouse(pane)[pane]
+        post_mouse(app, events.MouseDown, pane, 0, 1)
+        await pilot.pause()
+        post_mouse(app, events.MouseMove, pane, 2, 0)
+        await pilot.pause()
+        assert sent == ["\x1b[<0;1;1M", "\x1b[<0;3;1m"]
+        assert app.mouse_captured is None
