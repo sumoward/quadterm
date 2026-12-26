@@ -115,6 +115,8 @@ def test_shrinking_a_mostly_empty_screen_keeps_the_top():
         ("ctrl+@", "\x00", "\x00"),
         ("ctrl+underscore", "\x1f", "\x1f"),
         ("alt+d", "d", "\x1bd"),
+        ("alt+shift+a", None, "\x1bA"),
+        ("alt+a", None, "\x1ba"),
         ("alt+full_stop", None, "\x1b."),
         ("alt+comma", None, "\x1b,"),
         ("alt+slash", None, "\x1b/"),

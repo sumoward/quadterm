@@ -71,7 +71,7 @@ def encode_key(key: str, character: str | None, app_cursor: bool = False) -> str
         return prefix + _CONTROL[name] if name in _CONTROL else ""
     if name in _PLAIN:
         return prefix + _PLAIN[name]
-    if alt and not character:
+    if alt and not character and len(name) > 1:
         character = _RENAMED.get(name) or key_to_character(name)
     if character and character.isprintable():
         return prefix + character
