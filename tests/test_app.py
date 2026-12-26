@@ -174,3 +174,14 @@ async def test_names_and_commands_are_not_read_as_markup(name):
         await until(pilot, lambda: pane.process is not None)
         # The public getter re-encodes as markup, lossily; this is what gets drawn.
         assert pane._border_title.plain == f"1 · {name}"
+
+
+async def test_broadcast_carries_on_when_the_focused_pane_has_exited(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        await type_line(pilot, "quit")
+        await until(pilot, lambda: panes[0].status is not None)
+        await pilot.press("ctrl+b", "b", *"still", "enter")
+        await until(pilot, lambda: all("got<still>" in text(t) for t in panes[1:]))
+        await until(pilot, lambda: panes[0].status is None and "ready" in text(panes[0]))
+        assert "got<" not in text(panes[0])

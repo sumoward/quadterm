@@ -152,11 +152,12 @@ class QuadTerm(App, inherit_bindings=False):
         elif key == PREFIX:
             self.prefix = True
             self._update_status()
-        elif terminal.status is not None:
-            if key == "enter":
-                terminal.restart()
         else:
-            for target in self.terminals if self.broadcast else [terminal]:
+            targets = self.terminals if self.broadcast else [terminal]
+            if key == "enter" and terminal.status is not None:
+                terminal.restart()
+                targets = [target for target in targets if target is not terminal]
+            for target in targets:
                 target.send_key(key, character)
 
     def on_terminal_pasted(self, message: Terminal.Pasted) -> None:
