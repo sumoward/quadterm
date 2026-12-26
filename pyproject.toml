@@ -19,6 +19,8 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Terminals",
@@ -37,6 +39,7 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff", "build", "twine"]
 
 [project.urls]
 Homepage = "https://github.com/sumoward/quadterm"
+Repository = "https://github.com/sumoward/quadterm"
 Documentation = "https://github.com/sumoward/quadterm#readme"
 Issues = "https://github.com/sumoward/quadterm/issues"
 

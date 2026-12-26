@@ -264,6 +264,8 @@ class Emulator:
             return
         if ":" in params:
             params = _flatten_subparameters(params)
+            if not params:
+                return
         numbers = [int(part or 0) for part in params.split(";")]
         if final not in "bchlmns":
             screen.end_pending_wrap()

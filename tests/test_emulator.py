@@ -180,3 +180,12 @@ def test_shrinking_drops_tab_stops_beyond_the_edge():
     term.screen.resize(4, 6)
     term.feed("\tx")
     assert lines(term)[0] == "     x"
+
+
+def test_underline_colour_subparameter_does_not_reset_sgr():
+    term, _ = make(40, 4)
+    term.feed("\x1b[1;31mA\x1b[58:5:4mB")
+    cell_a = term.screen.buffer[0][0]
+    cell_b = term.screen.buffer[0][1]
+    assert cell_a.fg == "red" and cell_a.bold is True
+    assert cell_b.fg == "red" and cell_b.bold is True
