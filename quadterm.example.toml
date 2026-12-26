@@ -1,0 +1,24 @@
+# Copy to quadterm.toml in the folder you start from, or to your user config folder
+# (~/.config/quadterm/ on Linux, %APPDATA%\quadterm\ on Windows).
+# Up to four [[pane]] entries, filled in order: top left, top right, bottom left, bottom right.
+# Every key is optional. A pane without a command runs "copilot", or your shell
+# when copilot is not installed. A pane without a cwd opens in your home folder,
+# or in the top-level cwd if you set one above the first [[pane]].
+
+# cwd = "~/projects"
+
+[[pane]]
+name = "copilot"
+command = "copilot"
+
+[[pane]]
+name = "python"
+command = "python"
+cwd = "."            # relative to the folder holding this file; ~ works too
+
+[[pane]]
+name = "git"
+command = "git log"
+
+[[pane]]
+name = "notes"
