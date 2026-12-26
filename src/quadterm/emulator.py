@@ -169,35 +169,44 @@ class Screen(pyte.Screen):
         if (lines, columns) == (self.lines, self.columns):
             return
         if lines != self.lines:
-            self._resize_rows(lines)
+            self.buffer, self.cursor.y = self._resize_rows(
+                self.buffer, self.cursor.y, lines, not self.alternate
+            )
+            if self.alternate:  # the screen waiting underneath has to fit too
+                buffer, x, y, attrs = self.saved_primary
+                buffer, y = self._resize_rows(buffer, y, lines, True)
+                self.saved_primary = (buffer, x, y, attrs)
         if columns < self.columns:
-            for line in self.buffer.values():
-                for x in range(columns, self.columns):
-                    line.pop(x, None)
+            buffers = [self.buffer, self.saved_primary[0]] if self.alternate else [self.buffer]
+            for buffer in buffers:
+                for line in buffer.values():
+                    for x in range(columns, self.columns):
+                        line.pop(x, None)
         self.tabstops.update(range(8, columns, 8))
         self.lines, self.columns = lines, columns
         self.margins = None
         self.cursor.x = min(self.cursor.x, columns - 1)
         self.dirty.update(range(lines))
 
-    def _resize_rows(self, lines: int) -> None:
-        """Keep the text around the cursor, trading rows with the scrollback."""
+    def _resize_rows(self, buffer, cursor_y: int, lines: int, primary: bool):
+        """Keep the text around the cursor; the primary screen trades rows with the scrollback."""
         if lines < self.lines:
-            shift = -max(0, self.cursor.y - lines + 1)
-            for row in range(-shift):
-                self._keep(row)
-        elif self.cursor.y == self.lines - 1 and not self.alternate:
+            shift = -max(0, cursor_y - lines + 1)
+            if primary:
+                for row in range(-shift):
+                    self.history.append(buffer[row])
+                    self.scrolled += 1
+        elif cursor_y == self.lines - 1 and primary:
             shift = min(lines - self.lines, len(self.history))
         else:
             shift = 0
-        buffer = self._blank_buffer()
-        for row, line in self.buffer.items():
+        resized = self._blank_buffer()
+        for row, line in buffer.items():
             if 0 <= row + shift < lines:
-                buffer[row + shift] = line
+                resized[row + shift] = line
         for row in range(shift - 1, -1, -1):
-            buffer[row] = self.history.pop()
-        self.buffer = buffer
-        self.cursor.y = min(max(self.cursor.y + shift, 0), lines - 1)
+            resized[row] = self.history.pop()
+        return resized, min(max(cursor_y + shift, 0), lines - 1)
 
 
 class Emulator:

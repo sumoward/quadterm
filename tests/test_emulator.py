@@ -150,3 +150,15 @@ def test_zero_width_characters_do_not_cut_the_text_short(text, expected):
     term, _ = make()
     term.feed(text)
     assert lines(term)[0] == expected
+
+
+@pytest.mark.parametrize("rows", [3, 9])
+def test_resizing_in_the_alternate_screen_also_resizes_the_shell_screen(rows):
+    term, _ = make(10, 6)
+    term.feed("1\r\n2\r\n3\r\n4\r\n5\r\n$ 789012\x1b[?1049h")
+    term.screen.resize(rows, 5)
+    term.feed("\x1b[?1049l")
+    screen = term.screen
+    assert lines(term)[screen.cursor.y] == "$ 789"
+    everything = ["".join(row[x].data for x in range(5)).rstrip() for row in screen.history]
+    assert [line for line in everything + lines(term) if line] == ["1", "2", "3", "4", "5", "$ 789"]
