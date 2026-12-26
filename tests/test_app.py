@@ -441,6 +441,12 @@ async def test_win32_modifier_null_does_not_break_prefix_or_leak_to_pane(app, mo
         assert await press((0x20, " ", 0)) == ["space"]
         assert sent == [(1, "\x02"), (2, "\x00"), (2, "\x00"), (2, "\x00"), (2, " ")]
 
+        sent.clear()
+        assert await press((0xC0, "\x00", 0x08), (0x30, "\x00", 0x04)) == ["ctrl+@"] * 2
+        assert await press((0xC0, "\x00", 0), (0x30, "\x00", 0)) == []
+        assert await press((0x25, "\x00", 0x08), (0x70, "\x00", 0x08)) == []
+        assert sent == [(2, "\x00"), (2, "\x00")]
+
 
 def test_windows_pty_resize_ignores_closed_handle():
     import threading

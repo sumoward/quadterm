@@ -16,7 +16,6 @@ KEY_EVENT = 0x0001
 WINDOW_BUFFER_SIZE_EVENT = 0x0004
 CTRL_PRESSED = 0x000C  # LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED
 VK_SPACE = 0x20
-VK_2 = 0x32
 
 
 def _key_character(record: win32.KEY_EVENT_RECORD) -> str:
@@ -27,9 +26,11 @@ def _key_character(record: win32.KEY_EVENT_RECORD) -> str:
     if code == 0 and state:
         return ""
     character = record.uChar.UnicodeChar
-    # Conhost also reports Ctrl+Space as Ctrl+2. VK 0 with no state is VT input.
-    if character == "\x00" and code and not (code in (VK_SPACE, VK_2) and state & CTRL_PRESSED):
-        return ""
+    # Conhost can report Ctrl+Space using digit or OEM keys, depending on the layout.
+    if character == "\x00" and code:
+        nul_key = code == VK_SPACE or 0x30 <= code <= 0x39 or 0xBA <= code <= 0xDF or code == 0xE2
+        if not (nul_key and state & CTRL_PRESSED):
+            return ""
     return character
 
 
