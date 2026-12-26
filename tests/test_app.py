@@ -5,6 +5,7 @@ import sys
 import time
 
 import pytest
+from textual import events
 
 from quadterm.app import QuadTerm
 from quadterm.config import PaneSpec
@@ -185,3 +186,31 @@ async def test_broadcast_carries_on_when_the_focused_pane_has_exited(app):
         await until(pilot, lambda: all("got<still>" in text(t) for t in panes[1:]))
         await until(pilot, lambda: panes[0].status is None and "ready" in text(panes[0]))
         assert "got<" not in text(panes[0])
+
+
+@pytest.mark.parametrize(
+    "tracking, expected",
+    [
+        (1000, ["<0;1;1M", "<0;4;1m"]),
+        (1002, ["<0;1;1M", "<32;3;1M", "<0;4;1m"]),
+        (1003, ["<35;2;1M", "<0;1;1M", "<32;3;1M", "<0;4;1m"]),
+    ],
+)
+async def test_mouse_movement_follows_the_tracking_mode(app, tracking, expected):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = []
+        pane.process.write = sent.append
+        pane.emulator.feed(f"\x1b[?{tracking}h\x1b[?1006h")
+
+        def mouse(kind, x, button):
+            at = (pane.content_region.x + x, pane.content_region.y)
+            app.post_message(kind(None, *at, 0, 0, button, False, False, False, *at))
+
+        mouse(events.MouseMove, 1, 0)
+        mouse(events.MouseDown, 0, 1)
+        mouse(events.MouseMove, 2, 1)
+        mouse(events.MouseMove, 2, 1)
+        mouse(events.MouseUp, 3, 1)
+        await pilot.pause()
+        assert sent == [f"\x1b[{report}" for report in expected]

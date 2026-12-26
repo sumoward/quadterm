@@ -93,6 +93,7 @@ class Terminal(Widget, can_focus=True):
         self.emulator = emulator.Emulator(80, 24, self._reply)
         self.status: int | None = None
         self.offset_lines = 0
+        self._mouse_cell = None
         self.border_title = Content(f"{number} · {spec.name}")
 
     @property
@@ -224,12 +225,23 @@ class Terminal(Widget, can_focus=True):
 
     def on_mouse_down(self, event: events.MouseDown) -> None:
         self.focus()
+        self._mouse_cell = event.get_content_offset(self)
         if 1 <= event.button <= 3:
             self._mouse_report(event, event.button - 1)
 
     def on_mouse_up(self, event: events.MouseUp) -> None:
         if 1 <= event.button <= 3:
             self._mouse_report(event, event.button - 1, released=True)
+
+    def on_mouse_move(self, event: events.MouseMove) -> None:
+        mode = self.screen_model.mode
+        button = event.button - 1 if 1 <= event.button <= 3 else 3  # 3: none held
+        if emulator.MOUSE_MOTION not in mode and (emulator.MOUSE_DRAG not in mode or button == 3):
+            return
+        cell = event.get_content_offset(self)
+        if cell != self._mouse_cell:
+            self._mouse_cell = cell
+            self._mouse_report(event, 32 + button)
 
     def _wheel(self, event: events.MouseEvent, button: int, direction: int) -> None:
         event.stop()
