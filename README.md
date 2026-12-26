@@ -17,6 +17,7 @@ Four live terminals in a framed 2x2 grid, written in Python with
 - With no settings, every pane starts
   [GitHub Copilot CLI](https://github.com/features/copilot/cli) (`copilot`), or your shell if
   Copilot CLI is not installed.
+- Panes open in your home folder unless you [choose another](#choosing-where-panes-open).
 - Choose what each pane runs with a small `quadterm.toml` file or command line options.
 - Zoom a pane, restart it, scroll its history, or type into all four at once.
 
@@ -29,6 +30,7 @@ It is a plain four-way terminal, not an agent system: the panes do not talk to e
 - [Quick start](#quick-start)
 - [Keys and mouse](#keys-and-mouse)
 - [Command line](#command-line)
+- [Choosing where panes open](#choosing-where-panes-open)
 - [Configuration: quadterm.toml](#configuration-quadtermtoml)
 - [GitHub Copilot CLI](#github-copilot-cli)
 - [Troubleshooting](#troubleshooting)
@@ -92,7 +94,8 @@ Use the same Python as for the install: `py` on Windows, `~/.venvs/quadterm/bin/
 
 ## Quick start
 
-1. Open a terminal in your project folder and run `quadterm`.
+1. Open a terminal and run `quadterm`. The panes open in your home folder; to open them in the
+   folder you are in, run `quadterm --cwd .`
 2. Four panes open. Pane 1 has the focus, shown by the heavier claret frame.
 3. Type as you would in any terminal.
 4. Press **Ctrl+B**, let go, then `2` to move to pane 2.
@@ -140,12 +143,41 @@ quadterm --copilot                        # copilot in all four
 quadterm --command "python"               # one command in all four
 quadterm --pane 2="git log" --pane 4=htop # change single panes
 quadterm --config ~/work/quadterm.toml    # use a particular config file
+quadterm --cwd ~/projects                 # open all four panes in this folder
+quadterm --init-config                    # create your settings file and show where it is
 quadterm --version
 quadterm --help
 ```
 
 `--command`, `--shell` and `--copilot` replace the commands from the config file; `--pane` is applied
-last. Only one of `--command`, `--shell` and `--copilot` can be given.
+last. `--cwd` replaces every folder set in the config file. Only one of `--command`, `--shell` and `--copilot` can be given.
+
+## Choosing where panes open
+
+Panes open in your home folder: `C:\Users\<you>` on Windows, `/home/<you>` on Linux. To change that
+for good:
+
+1. Run `quadterm --init-config` (on Windows, `py -m quadterm --init-config`; on Linux with the venv
+   install, `~/.venvs/quadterm/bin/quadterm --init-config`). It creates a starter settings file and
+   prints its exact path. An existing file is left as it is.
+2. Open that file:
+
+   - Windows: `notepad "$env:APPDATA\quadterm\quadterm.toml"` in PowerShell. If the command printed
+     a different path, open that one.
+   - Linux and WSL: `nano ~/.config/quadterm/quadterm.toml`
+
+3. Remove the `#` in front of the `cwd` line near the top and put your folder there:
+
+   ```toml
+   cwd = 'C:\Users\brian\projects'
+   ```
+
+   On Linux that is, for example, `cwd = "~/projects"`.
+
+4. Save and start quadterm again.
+
+To give one pane a different folder, set `cwd` under its `[[pane]]`. For a single run, use
+`quadterm --cwd DIR`.
 
 ## Configuration: quadterm.toml
 
@@ -163,14 +195,17 @@ Files are not merged.
 
 ### Format
 
-The file holds up to four `[[pane]]` tables, filling the grid in this order: top left, top right,
-bottom left, bottom right.
+The file holds an optional `cwd` line for all panes, then up to four `[[pane]]` tables, filling the
+grid in this order: top left, top right, bottom left, bottom right.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `name` | string | `pane 1` to `pane 4` | title on the frame |
 | `command` | string | `copilot` | command to run; runs your shell if it is `copilot` and that is not installed |
-| `cwd` | string | the folder you start from | working folder; `~` and environment variables work, and a relative path starts at the config file's folder |
+| `cwd` | string | the top-level `cwd`, else your home folder | folder the pane opens in |
+
+The top-level `cwd` must come before the first `[[pane]]`. In any `cwd`, `~` and environment
+variables work, and a relative path starts at the config file's folder.
 
 Every key is optional, and panes you leave out use the defaults. Unknown keys are reported as errors,
 so typing mistakes do not pass silently. Commands run through `cmd.exe` on Windows and `/bin/sh`
@@ -240,6 +275,7 @@ only runs the program. For installation problems see the
 | `error: externally-managed-environment` | Install into a virtual environment, as in the Linux steps above. |
 | A pane says `(copilot not installed)` | Install Copilot CLI, then open a new terminal so `PATH` is updated, and start quadterm again. |
 | `could not start`, `not found` or `is not recognized` in a pane | The command or the `cwd` folder was not found. Check the spelling in `quadterm.toml`. |
+| Panes open in your home folder, not your project | Set `cwd`, or use `--cwd .`. See [Choosing where panes open](#choosing-where-panes-open). |
 | Your config is ignored | The bottom bar shows the file in use. Check the folder you started from, or pass `--config`. |
 | `quadterm: run me in an interactive terminal` | Start it from a terminal window, not from a script with redirected input or output. |
 | Ctrl+B does nothing inside tmux | tmux uses Ctrl+B too: press it twice to pass it to quadterm. |

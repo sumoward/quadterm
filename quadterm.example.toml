@@ -2,7 +2,10 @@
 # (~/.config/quadterm/ on Linux, %APPDATA%\quadterm\ on Windows).
 # Up to four [[pane]] entries, filled in order: top left, top right, bottom left, bottom right.
 # Every key is optional. A pane without a command runs "copilot", or your shell
-# when copilot is not installed.
+# when copilot is not installed. A pane without a cwd opens in your home folder,
+# or in the top-level cwd if you set one above the first [[pane]].
+
+# cwd = "~/projects"
 
 [[pane]]
 name = "copilot"

@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -52,7 +53,7 @@ def test_cwd_is_relative_to_the_config_file(isolated, tmp_path):
     panes, used = panes_for("--config", str(path))
     assert used == path
     assert panes[0].cwd == str(path.parent / "sub")
-    assert panes[1].cwd is None
+    assert panes[1].cwd == str(Path.home())
 
 
 @pytest.mark.parametrize(
@@ -128,7 +129,69 @@ def test_windows_prefers_powershell(monkeypatch):
 
 
 def test_example_config_parses():
-    from pathlib import Path
-
     example = Path(__file__).parent.parent / "quadterm.example.toml"
     assert [p.name for p in config.load_config(example)] == ["copilot", "python", "git", "notes"]
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    path = tmp_path / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("USERPROFILE", str(path))
+    return path
+
+
+def test_panes_open_in_the_home_folder_by_default(isolated, home):
+    assert [p.cwd for p in panes_for()[0]] == [str(home)] * 4
+    write(isolated[0] / "quadterm.toml", '[[pane]]\nname = "x"\ncwd = ""\n')
+    assert [p.cwd for p in panes_for()[0]] == [str(home)] * 4
+
+
+def test_top_level_cwd_applies_to_panes_without_their_own(isolated, home, monkeypatch):
+    work = isolated[0]
+    monkeypatch.setenv("QT_SUB", "deep")
+    write(work / "quadterm.toml", 'cwd = "~/code"\n[[pane]]\n[[pane]]\ncwd = "$QT_SUB"\n')
+    cwds = [Path(p.cwd) for p in panes_for()[0]]
+    assert cwds == [home / "code", work / "deep", home / "code", home / "code"]
+
+
+def test_cwd_flag_overrides_the_config(isolated, home):
+    work = isolated[0]
+    write(work / "quadterm.toml", 'cwd = "a"\n[[pane]]\ncwd = "b"\n')
+    assert [Path(p.cwd) for p in panes_for("--cwd", "sub")[0]] == [work / "sub"] * 4
+    assert [Path(p.cwd) for p in panes_for("--cwd", "~")[0]] == [home] * 4
+
+
+def test_top_level_cwd_must_be_a_string(isolated):
+    write(isolated[0] / "quadterm.toml", "cwd = 1\n")
+    with pytest.raises(ConfigError, match="cwd must be a string"):
+        panes_for()
+
+
+def test_init_config_writes_once_and_prints_the_path(isolated, capsys):
+    user = isolated[1]
+    assert cli.main(["--init-config"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Created: ") and str(user.resolve()) in out and "Note" not in out
+    assert config.load_config(user) == config.default_panes()
+
+    user.write_text('cwd = "mine"\n', encoding="utf-8")
+    write(isolated[0] / "quadterm.toml", "")
+    assert cli.main(["--init-config"]) == 0
+    out = capsys.readouterr().out
+    assert "left unchanged" in out and "Note:" in out
+    assert user.read_text(encoding="utf-8") == 'cwd = "mine"\n'
+
+
+def test_starter_config_is_valid_with_every_setting_switched_on(tmp_path):
+    lines = config.STARTER_CONFIG.splitlines()
+    enabled = [ln[2:] if ln.startswith(("# cwd", "# command")) else ln for ln in lines]
+    panes = config.load_config(write(tmp_path / "q.toml", "\n".join(enabled)))
+    assert [p.cwd for p in panes] == [config.folder("~/projects", tmp_path)] * 4
+
+
+def test_init_config_reports_a_folder_it_cannot_create(isolated, capsys):
+    isolated[1].parent.write_text("a file where the folder should be", encoding="utf-8")
+    assert cli.main(["--init-config"]) == 2
+    assert "quadterm:" in capsys.readouterr().err

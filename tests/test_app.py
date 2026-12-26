@@ -354,3 +354,18 @@ async def test_a_release_that_never_arrived_is_made_up_on_the_next_move(app):
         await pilot.pause()
         assert sent == ["\x1b[<0;1;1M", "\x1b[<0;3;1m"]
         assert app.mouse_captured is None
+
+
+async def test_panes_start_in_their_folder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    other = tmp_path / "other"
+    home.mkdir()
+    other.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    command = f'"{sys.executable}" -c "import os; print(os.path.basename(os.getcwd())); input()"'
+    specs = [PaneSpec("a", command), PaneSpec("b", command, str(other))]
+    specs += [PaneSpec("c", command), PaneSpec("d", command)]
+    async with QuadTerm(specs).run_test(size=(120, 40)) as pilot:
+        panes = list(pilot.app.query(Terminal))
+        await until(pilot, lambda: "home" in text(panes[0]) and "other" in text(panes[1]))
