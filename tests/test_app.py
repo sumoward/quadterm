@@ -445,6 +445,7 @@ async def test_win32_modifier_null_does_not_break_prefix_or_leak_to_pane(app, mo
         assert await press((0xC0, "\x00", 0x08), (0x30, "\x00", 0x04)) == ["ctrl+@"] * 2
         assert await press((0xC0, "\x00", 0), (0x30, "\x00", 0)) == []
         assert await press((0x25, "\x00", 0x08), (0x70, "\x00", 0x08)) == []
+        assert await press((0x31, "\x00", 0x0A), (0x32, "\x00", 0x09)) == []
         assert sent == [(2, "\x00"), (2, "\x00")]
 
 

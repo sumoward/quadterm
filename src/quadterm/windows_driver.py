@@ -15,7 +15,12 @@ from textual.drivers.windows_driver import WindowsDriver
 KEY_EVENT = 0x0001
 WINDOW_BUFFER_SIZE_EVENT = 0x0004
 CTRL_PRESSED = 0x000C  # LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED
+ALT_PRESSED = 0x0003  # LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED
 VK_SPACE = 0x20
+VK_0 = 0x30
+VK_2 = 0x32
+VK_OEM_3 = 0xC0
+NUL_CTRL_KEYS = (VK_SPACE, VK_2, VK_0, VK_OEM_3)
 
 
 def _key_character(record: win32.KEY_EVENT_RECORD) -> str:
@@ -28,8 +33,7 @@ def _key_character(record: win32.KEY_EVENT_RECORD) -> str:
     character = record.uChar.UnicodeChar
     # Conhost can report Ctrl+Space using digit or OEM keys, depending on the layout.
     if character == "\x00" and code:
-        nul_key = code == VK_SPACE or 0x30 <= code <= 0x39 or 0xBA <= code <= 0xDF or code == 0xE2
-        if not (nul_key and state & CTRL_PRESSED):
+        if not (state & CTRL_PRESSED and not (state & ALT_PRESSED) and code in NUL_CTRL_KEYS):
             return ""
     return character
 
