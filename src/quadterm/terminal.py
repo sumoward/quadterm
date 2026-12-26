@@ -7,6 +7,7 @@ from functools import lru_cache
 from rich.segment import Segment
 from rich.style import Style
 from textual import events
+from textual.content import Content
 from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
@@ -92,7 +93,7 @@ class Terminal(Widget, can_focus=True):
         self.emulator = emulator.Emulator(80, 24, self._reply)
         self.status: int | None = None
         self.offset_lines = 0
-        self.border_title = f"{number} · {spec.name}"
+        self.border_title = Content(f"{number} · {spec.name}")
 
     @property
     def screen_model(self) -> emulator.Screen:
@@ -108,7 +109,8 @@ class Terminal(Widget, can_focus=True):
         self.status = None
         self.offset_lines = 0
         launch = resolve(self.spec)
-        self.border_subtitle = f"{launch.label} ({launch.note})" if launch.note else launch.label
+        label = f"{launch.label} ({launch.note})" if launch.note else launch.label
+        self.border_subtitle = Content(label)
         try:
             self.process = pty.spawn(launch.argv, self.spec.cwd, columns, rows)
         except Exception as error:  # OSError on POSIX, WinptyError on Windows

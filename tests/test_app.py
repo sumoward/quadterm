@@ -164,3 +164,13 @@ async def test_missing_folder_is_reported_in_the_pane(tmp_path):
         pane = app.query_one("#pane-1", Terminal)
         await until(pilot, lambda: pane.status == 127)
         assert "no such directory" in text(pane).replace("\n", "")
+
+
+@pytest.mark.parametrize("name", ["[/]", "[ bold]x", "[$x]", "a\\[b", "[@click=quit]y"])
+async def test_names_and_commands_are_not_read_as_markup(name):
+    app = QuadTerm([PaneSpec(name, f'"{sys.executable}" -c "input()" "{name}"')] * 4)
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = app.query_one("#pane-1", Terminal)
+        await until(pilot, lambda: pane.process is not None)
+        # The public getter re-encodes as markup, lossily; this is what gets drawn.
+        assert pane._border_title.plain == f"1 · {name}"
