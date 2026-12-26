@@ -371,24 +371,82 @@ async def test_panes_start_in_their_folder(tmp_path, monkeypatch):
         await until(pilot, lambda: "home" in text(panes[0]) and "other" in text(panes[1]))
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console records")
 async def test_win32_modifier_null_does_not_break_prefix_or_leak_to_pane(app, monkeypatch):
-    async with app.run_test(size=(120, 40)) as pilot:
-        pane = (await ready(pilot))[0]
-        sent = []
-        pane.process.write = sent.append
+    from threading import Event
 
-        # Bare Shift/Ctrl on Windows arrives as ctrl+@ / NUL before the real key.
+    from textual.drivers import win32
+
+    from quadterm.windows_driver import QuadTermWindowsDriver, _EventMonitor
+
+    assert app.driver_class is QuadTermWindowsDriver
+    modifiers = [(0x10, "\x00", 0x10), (0x11, "\x00", 0x08), (0x12, "\x00", 0x02)]
+
+    async def press(*keys, down=True):
+        exit_event = Event()
+        received = []
+
+        def read(_handle, records, _length, count):
+            for i, (code, char, state) in enumerate(keys):
+                record = records._obj[i]
+                record.EventType = 1
+                key = record.Event.KeyEvent
+                key.bKeyDown = down
+                key.wVirtualKeyCode = code
+                key.uChar.UnicodeChar = char
+                key.dwControlKeyState = state
+            count._obj.value = len(keys)
+            exit_event.set()
+
+        def process(event):
+            received.append(event.key)
+            app._driver.process_message(event)
+
         with monkeypatch.context() as m:
-            m.setattr(sys, "platform", "win32")
-            await pilot.press("ctrl+@", "ctrl+b", "ctrl+@", "question_mark")
-            assert len(app.screen_stack) == 2
-            await pilot.press("ctrl+@")
-            assert len(app.screen_stack) == 2
-            await pilot.press("escape")
-            assert len(app.screen_stack) == 1
+            m.setattr(win32, "GetStdHandle", lambda _: 1)
+            m.setattr(win32, "wait_for_handles", lambda handles, _: handles[0])
+            m.setattr(win32.KERNEL32, "ReadConsoleInputW", read)
+            _EventMonitor(asyncio.get_running_loop(), app, exit_event, process).run()
+        await pilot.pause()
+        return received
 
-            await pilot.press("ctrl+@", "ctrl+b", "ctrl+@", "ctrl+b")
-            assert sent == ["\x02"]
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = await ready(pilot)
+        sent = []
+        for pane in panes:
+            pane.process.write = lambda data, pane=pane: sent.append((pane.number, data))
+
+        assert await press(*modifiers) == []
+        assert sent == []
+        await pilot.press("ctrl+b")
+        assert await press(*modifiers) == []
+        assert app.prefix
+        await pilot.press("question_mark")
+        assert len(app.screen_stack) == 2
+        assert await press(*modifiers) == []
+        assert len(app.screen_stack) == 2
+        await pilot.press("escape")
+        assert len(app.screen_stack) == 1
+
+        await pilot.press("ctrl+b")
+        assert await press(*modifiers) == []
+        await pilot.press("ctrl+b")
+        assert sent == [(1, "\x02")]
+        await pilot.press("ctrl+b", "2")
+        ctrl_space = (0x20, "\x00", 0x08)
+        ctrl_at = (0x32, "\x00", 0x18)
+        assert await press(ctrl_space, down=False) == []
+        assert await press((0x20, "\x00", 0), (0, "\x00", 0x08)) == []
+        assert await press(*modifiers, ctrl_space, ctrl_at, (0, "\x00", 0)) == ["ctrl+@"] * 3
+        assert await press((0x20, " ", 0)) == ["space"]
+        assert sent == [(1, "\x02"), (2, "\x00"), (2, "\x00"), (2, "\x00"), (2, " ")]
+
+        sent.clear()
+        assert await press((0xC0, "\x00", 0x08), (0x30, "\x00", 0x04)) == ["ctrl+@"] * 2
+        assert await press((0xC0, "\x00", 0), (0x30, "\x00", 0)) == []
+        assert await press((0x25, "\x00", 0x08), (0x70, "\x00", 0x08)) == []
+        assert await press((0x31, "\x00", 0x0A), (0x32, "\x00", 0x09)) == []
+        assert sent == [(2, "\x00"), (2, "\x00")]
 
 
 def test_windows_pty_resize_ignores_closed_handle():

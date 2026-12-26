@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
 
 from textual import events
 from textual.app import App, ComposeResult
@@ -12,6 +13,9 @@ from textual.widgets import Static
 
 from quadterm.config import PaneSpec
 from quadterm.terminal import INK, PAPER, Terminal
+
+if TYPE_CHECKING:
+    from textual.driver import Driver
 
 PREFIX = "ctrl+b"
 CLARET = "#990f3d"
@@ -45,8 +49,6 @@ class Help(ModalScreen):
 
     def on_key(self, event: events.Key) -> None:
         event.stop()
-        if sys.platform == "win32" and event.key == "ctrl+@":
-            return
         self.dismiss()
 
     def on_click(self) -> None:
@@ -92,6 +94,17 @@ class QuadTerm(App, inherit_bindings=False):
         self.prefix = False
         self.broadcast = False
         self._active: Terminal | None = None
+
+    def get_driver_class(self) -> type[Driver]:
+        driver_class = super().get_driver_class()
+        if sys.platform == "win32":
+            from textual.drivers.windows_driver import WindowsDriver
+
+            from quadterm.windows_driver import QuadTermWindowsDriver
+
+            if driver_class is WindowsDriver:
+                return QuadTermWindowsDriver
+        return driver_class
 
     def compose(self) -> ComposeResult:
         with Grid():
