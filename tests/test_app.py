@@ -1,6 +1,7 @@
 """The app driving real child processes: a PTY on POSIX, ConPTY on Windows."""
 
 import asyncio
+import os
 import sys
 import time
 
@@ -8,7 +9,7 @@ import pytest
 from textual import events
 
 from quadterm.app import QuadTerm
-from quadterm.config import PaneSpec
+from quadterm.config import PaneSpec, default_panes
 from quadterm.terminal import Terminal
 
 # Prints its size, then echoes each line it is given; "quit" exits with status 3.
@@ -242,3 +243,58 @@ async def test_drags_stay_with_the_pane_where_the_button_went_down(app):
         assert sent[second] == []
         await mouse(events.MouseMove, second, 3, 0)
         assert sent[second] == ["\x1b[<35;4;1M"]
+
+
+@pytest.mark.parametrize("bracketed", [False, True])
+async def test_paste(app, bracketed):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = []
+        pane.process.write = sent.append
+        if bracketed:
+            pane.emulator.feed("\x1b[?2004h")
+        pane.post_message(events.Paste("one\r\ntwo\n\x1b[201~three"))
+        await until(pilot, lambda: sent)
+        if bracketed:
+            assert sent == ["\x1b[200~one\rtwo\r[201~three\x1b[201~"]
+        else:
+            assert sent == ["one\rtwo\r\x1b[201~three"]
+
+
+async def test_wheel_scrolls_history_unless_the_program_wants_it(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = []
+        pane.process.write = sent.append
+        pane.emulator.feed("line\r\n" * 100)
+
+        async def wheel():
+            at = (pane.content_region.x, pane.content_region.y)
+            event = events.MouseScrollUp(None, *at, 0, 0, 0, False, False, False, *at)
+            app.post_message(event)
+            await pilot.pause()
+
+        await wheel()
+        assert pane.offset_lines == 3 and sent == []
+        pane.emulator.feed("\x1b[?1049h")
+        await wheel()
+        assert sent == ["\x1b[A"] * 3
+        sent.clear()
+        pane.emulator.feed("\x1b[?1000h\x1b[?1006h")
+        await wheel()
+        assert sent == ["\x1b[<64;1;1M"]
+
+
+async def test_default_panes_run_copilot_when_it_is_installed(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        (tmp_path / "copilot.cmd").write_text("@echo fake-copilot\n@pause >nul\n")
+    else:
+        script = tmp_path / "copilot"
+        script.write_text("#!/bin/sh\necho fake-copilot\nread line\n")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    app = QuadTerm(default_panes())
+    async with app.run_test(size=(120, 40)) as pilot:
+        panes = list(app.query(Terminal))
+        await until(pilot, lambda: all("fake-copilot" in text(t) for t in panes))
+        assert all(str(t.border_subtitle) == "copilot" for t in panes)
