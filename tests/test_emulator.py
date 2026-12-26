@@ -73,6 +73,13 @@ def test_repeat_keeps_the_last_printable_character_across_chunks(chunks):
     assert lines(term) == ["AB", "BB", "", ""]
 
 
+@pytest.mark.parametrize("space", ["\u00a0", "\u2002"])
+def test_repeat_repeats_unicode_space_cells(space):
+    term, _ = make()
+    term.feed(f"a{space}\x1b[2b")
+    assert term.screen.display[0][:4] == f"a{space * 3}"
+
+
 def test_moving_off_the_last_column_clears_the_pending_wrap():
     # What Copilot CLI does to draw a border up to the edge and then move up.
     term, _ = make()

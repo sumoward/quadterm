@@ -238,7 +238,7 @@ class Emulator:
     def _text(self, text: str) -> None:
         if text:
             self._stream.feed(text)
-            self._last = next((char for char in reversed(text) if char.isprintable()), self._last)
+            self._last = next((char for char in reversed(text) if wcwidth(char) > 0), self._last)
 
     def _sequence(self, match: re.Match) -> None:
         screen = self.screen
