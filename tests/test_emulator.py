@@ -135,3 +135,18 @@ def test_application_cursor_keys():
 def test_split_program():
     assert split_program(r'"C:\a b\cmd.exe" /d /c "x"') == (r"C:\a b\cmd.exe", ' /d /c "x"')
     assert split_program(r'"C:\pwsh.exe"') == (r"C:\pwsh.exe", None)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("\u26a0\ufe0f warning", "\u26a0 warning"),
+        ("a\u200db\u200bc", "abc"),
+        ("\u0915\u0941 ok", "\u0915\u0941 ok"),
+        ("e\u0301 ok", "\u00e9 ok"),
+    ],
+)
+def test_zero_width_characters_do_not_cut_the_text_short(text, expected):
+    term, _ = make()
+    term.feed(text)
+    assert lines(term)[0] == expected

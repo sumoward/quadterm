@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "textual>=8,<9",
     "pyte>=0.8.2,<0.9",
+    "wcwidth",
     "platformdirs>=3.6",
     "pywinpty>=2.0.14; sys_platform == 'win32'",
     "tomli>=2; python_version < '3.11'",

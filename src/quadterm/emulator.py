@@ -8,12 +8,14 @@ here first and only the ones pyte understands reach it.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict, deque
 from collections.abc import Callable
 
 import pyte
 from pyte import modes
 from pyte.screens import Margins, StaticDefaultDict
+from wcwidth import wcwidth
 
 SCROLLBACK = 2000
 
@@ -37,6 +39,10 @@ MOUSE_DRAG = 1002 << 5
 MOUSE_MOTION = 1003 << 5
 MOUSE_SGR = 1006 << 5
 BRACKETED_PASTE = 2004 << 5
+
+
+def _variation_selector(char: str) -> bool:
+    return "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef"
 
 
 class Screen(pyte.Screen):
@@ -65,6 +71,33 @@ class Screen(pyte.Screen):
         if not self.alternate:
             self.history.append(self.buffer[row])
             self.scrolled += 1
+
+    def draw(self, data: str) -> None:
+        """pyte stops drawing a run at a zero-width character it cannot combine."""
+        if data.isascii():
+            super().draw(data)
+            return
+        run = ""
+        for char in data:
+            if wcwidth(char) > 0 or unicodedata.combining(char):
+                run += char
+            elif unicodedata.category(char).startswith("M") and not _variation_selector(char):
+                super().draw(run)
+                run = ""
+                self._attach(char)
+        super().draw(run)
+
+    def _attach(self, mark: str) -> None:
+        x, y = self.cursor.x - 1, self.cursor.y
+        if x < 0:
+            x, y = self.columns - 1, y - 1
+        if y < 0:
+            return
+        if not self.buffer[y][x].data and x:  # second cell of a wide character
+            x -= 1
+        cell = self.buffer[y][x]
+        self.buffer[y][x] = cell._replace(data=cell.data + mark)
+        self.dirty.add(y)
 
     def end_pending_wrap(self) -> None:
         """pyte parks the cursor one past the last column; moving must start from the last."""
