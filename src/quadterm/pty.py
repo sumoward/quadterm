@@ -249,8 +249,11 @@ class WindowsPty(BasePty):
         self._pty.write(text)
 
     def resize(self, columns: int, rows: int) -> None:
-        if self.exit_status is None:
-            self._pty.set_size(columns, rows)
+        if self.exit_status is None and not self._closed.is_set():
+            try:
+                self._pty.set_size(columns, rows)
+            except Exception:  # ConPTY may close its handle before _read_loop sees the exit
+                pass
 
     def _terminate(self) -> None:
         if self.pid and self._pty.isalive():
