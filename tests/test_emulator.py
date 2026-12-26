@@ -162,3 +162,10 @@ def test_resizing_in_the_alternate_screen_also_resizes_the_shell_screen(rows):
     assert lines(term)[screen.cursor.y] == "$ 789"
     everything = ["".join(row[x].data for x in range(5)).rstrip() for row in screen.history]
     assert [line for line in everything + lines(term) if line] == ["1", "2", "3", "4", "5", "$ 789"]
+
+
+def test_shrinking_drops_tab_stops_beyond_the_edge():
+    term, _ = make(40, 4)
+    term.screen.resize(4, 6)
+    term.feed("\tx")
+    assert lines(term)[0] == "     x"

@@ -182,6 +182,7 @@ class Screen(pyte.Screen):
                 for line in buffer.values():
                     for x in range(columns, self.columns):
                         line.pop(x, None)
+        self.tabstops = {stop for stop in self.tabstops if stop < columns}
         self.tabstops.update(range(8, columns, 8))
         self.lines, self.columns = lines, columns
         self.margins = None
