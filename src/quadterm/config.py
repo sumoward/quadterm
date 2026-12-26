@@ -57,12 +57,19 @@ class ConfigError(Exception):
     pass
 
 
+def home_folder() -> str:
+    try:
+        return str(Path.home())
+    except RuntimeError:  # no HOME and no account entry to take it from
+        return os.getcwd()
+
+
 @dataclass
 class PaneSpec:
     name: str
     command: str | None = COPILOT
     """Command line run through the system shell; None means the user's shell."""
-    cwd: str = field(default_factory=lambda: str(Path.home()))
+    cwd: str = field(default_factory=home_folder)
 
 
 @dataclass
@@ -83,7 +90,7 @@ def user_config_path() -> Path:
 
 def folder(value: str, base: Path) -> str:
     """A cwd setting as a path: ~ and variables expanded, relative to ``base``."""
-    return str(base / Path(os.path.expandvars(value)).expanduser())
+    return str(base / os.path.expanduser(os.path.expandvars(value)))
 
 
 def init_config() -> tuple[Path, bool]:

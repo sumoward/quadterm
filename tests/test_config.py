@@ -195,3 +195,13 @@ def test_init_config_reports_a_folder_it_cannot_create(isolated, capsys):
     isolated[1].parent.write_text("a file where the folder should be", encoding="utf-8")
     assert cli.main(["--init-config"]) == 2
     assert "quadterm:" in capsys.readouterr().err
+
+
+def test_starts_without_a_home_folder(isolated, monkeypatch):
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    work = isolated[0]
+    assert [p.cwd for p in panes_for()[0]] == [str(work)] * 4
+    assert [Path(p.cwd) for p in panes_for("--cwd", ".")[0]] == [work] * 4
