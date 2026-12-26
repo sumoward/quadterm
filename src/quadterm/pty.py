@@ -201,7 +201,10 @@ class PosixPty(BasePty):
             os.killpg(self._process.pid, signal.SIGHUP)
             self._process.wait(0.5)
         except subprocess.TimeoutExpired:
-            os.killpg(self._process.pid, signal.SIGKILL)
+            try:
+                os.killpg(self._process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             self._process.wait()
         except ProcessLookupError:
             pass

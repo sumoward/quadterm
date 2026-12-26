@@ -2,15 +2,35 @@
 
 import asyncio
 import os
+import signal
+import subprocess
 import sys
 import time
+from unittest.mock import Mock
 
 import pytest
 from textual import events
 
 from quadterm.app import QuadTerm
 from quadterm.config import PaneSpec, default_panes
+from quadterm.pty import PosixPty
 from quadterm.terminal import Terminal
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group signals")
+def test_posix_terminate_reaps_process_that_exits_before_sigkill(monkeypatch):
+    pty = PosixPty.__new__(PosixPty)
+    pty._process = Mock(pid=123)
+    pty._process.poll.return_value = None
+    pty._process.wait.side_effect = [subprocess.TimeoutExpired("pane", 0.5), 0]
+    killpg = Mock(side_effect=[None, ProcessLookupError])
+    monkeypatch.setattr(os, "killpg", killpg)
+
+    pty._terminate()
+
+    killpg.assert_called_with(123, signal.SIGKILL)
+    pty._process.wait.assert_called_with()
+
 
 # Prints its size, then echoes each line it is given; "quit" exits with status 3.
 CHILD = """\
