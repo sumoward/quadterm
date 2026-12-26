@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Grid
@@ -43,6 +45,8 @@ class Help(ModalScreen):
 
     def on_key(self, event: events.Key) -> None:
         event.stop()
+        if sys.platform == "win32" and event.key == "ctrl+@":
+            return
         self.dismiss()
 
     def on_click(self) -> None:

@@ -369,3 +369,40 @@ async def test_panes_start_in_their_folder(tmp_path, monkeypatch):
     async with QuadTerm(specs).run_test(size=(120, 40)) as pilot:
         panes = list(pilot.app.query(Terminal))
         await until(pilot, lambda: "home" in text(panes[0]) and "other" in text(panes[1]))
+
+
+async def test_win32_modifier_null_does_not_break_prefix_or_leak_to_pane(app, monkeypatch):
+    async with app.run_test(size=(120, 40)) as pilot:
+        pane = (await ready(pilot))[0]
+        sent = []
+        pane.process.write = sent.append
+
+        # Bare Shift/Ctrl on Windows arrives as ctrl+@ / NUL before the real key.
+        with monkeypatch.context() as m:
+            m.setattr(sys, "platform", "win32")
+            await pilot.press("ctrl+@", "ctrl+b", "ctrl+@", "question_mark")
+            assert len(app.screen_stack) == 2
+            await pilot.press("ctrl+@")
+            assert len(app.screen_stack) == 2
+            await pilot.press("escape")
+            assert len(app.screen_stack) == 1
+
+            await pilot.press("ctrl+@", "ctrl+b", "ctrl+@", "ctrl+b")
+            assert sent == ["\x02"]
+
+
+def test_windows_pty_resize_ignores_closed_handle():
+    import threading
+
+    from quadterm.pty import WindowsPty
+
+    pty = object.__new__(WindowsPty)
+    pty.exit_status = None
+    pty._closed = threading.Event()
+
+    class ClosedPty:
+        def set_size(self, columns, rows):
+            raise RuntimeError("The handle is invalid.")
+
+    pty._pty = ClosedPty()
+    pty.resize(40, 12)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
 
 from rich.segment import Segment
@@ -297,6 +298,9 @@ class Terminal(Widget, can_focus=True):
     def on_key(self, event: events.Key) -> None:
         event.stop()
         event.prevent_default()
+        # Textual's Windows driver turns bare modifier presses (Shift, Ctrl, Alt) into ctrl+@ / NUL.
+        if sys.platform == "win32" and event.key == "ctrl+@":
+            return
         self.post_message(self.Typed(self, event.key, event.character))
 
     # Drawing
