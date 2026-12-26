@@ -214,3 +214,31 @@ async def test_mouse_movement_follows_the_tracking_mode(app, tracking, expected)
         mouse(events.MouseUp, 3, 1)
         await pilot.pause()
         assert sent == [f"\x1b[{report}" for report in expected]
+
+
+async def test_drags_stay_with_the_pane_where_the_button_went_down(app):
+    async with app.run_test(size=(120, 40)) as pilot:
+        first, second = (await ready(pilot))[:2]
+        sent = {first: [], second: []}
+        for pane in sent:
+            pane.process.write = sent[pane].append
+            pane.emulator.feed("\x1b[?1003h\x1b[?1006h")
+
+        async def mouse(kind, pane, x, button):
+            at = (pane.content_region.x + x, pane.content_region.y)
+            app.post_message(kind(None, *at, 0, 0, button, False, False, False, *at))
+            await pilot.pause()
+
+        await mouse(events.MouseDown, first, 0, 1)
+        await mouse(events.MouseMove, second, 5, 1)
+        await mouse(events.MouseUp, second, 5, 1)
+        edge = first.content_size.width
+        assert sent[first] == [f"\x1b[<{r}" for r in ("0;1;1M", f"32;{edge};1M", f"0;{edge};1m")]
+        assert sent[second] == []
+
+        sent[first].clear()
+        await mouse(events.MouseMove, second, 2, 1)  # pressed outside both panes
+        await mouse(events.MouseUp, second, 2, 1)
+        assert sent[second] == []
+        await mouse(events.MouseMove, second, 3, 0)
+        assert sent[second] == ["\x1b[<35;4;1M"]

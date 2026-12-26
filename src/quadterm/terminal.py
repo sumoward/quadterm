@@ -8,6 +8,7 @@ from rich.segment import Segment
 from rich.style import Style
 from textual import events
 from textual.content import Content
+from textual.geometry import Offset
 from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
@@ -94,6 +95,7 @@ class Terminal(Widget, can_focus=True):
         self.status: int | None = None
         self.offset_lines = 0
         self._mouse_cell = None
+        self._held = 0  # the button pressed in this pane and reported to its program
         self.border_title = Content(f"{number} · {spec.name}")
 
     @property
@@ -212,7 +214,7 @@ class Terminal(Widget, can_focus=True):
     def _mouse_report(self, event: events.MouseEvent, button: int, released: bool = False) -> bool:
         mode = self.screen_model.mode
         tracking = (emulator.MOUSE_CLICK, emulator.MOUSE_DRAG, emulator.MOUSE_MOTION)
-        position = event.get_content_offset(self)
+        position = self._mouse_position(event)
         if not self.alive or position is None or not any(m in mode for m in tracking):
             return False
         x, y = position.x + 1, position.y + 1
@@ -223,22 +225,35 @@ class Terminal(Widget, can_focus=True):
             self.process.write(f"\x1b[M{chr(32 + code)}{chr(32 + x)}{chr(32 + y)}")
         return True
 
+    def _mouse_position(self, event: events.MouseEvent) -> Offset | None:
+        if not self._held:
+            return event.get_content_offset(self)
+        # A drag that started here stays with this pane, pinned to its edges.
+        x, y = event.get_content_offset_capture(self)
+        width, height = self.content_size
+        return Offset(min(max(x, 0), width - 1), min(max(y, 0), height - 1))
+
     def on_mouse_down(self, event: events.MouseDown) -> None:
         self.focus()
         self._mouse_cell = event.get_content_offset(self)
-        if 1 <= event.button <= 3:
-            self._mouse_report(event, event.button - 1)
+        if 1 <= event.button <= 3 and self._mouse_report(event, event.button - 1):
+            self._held = event.button
+            self.capture_mouse()
 
     def on_mouse_up(self, event: events.MouseUp) -> None:
-        if 1 <= event.button <= 3:
+        if self._held and event.button == self._held:
             self._mouse_report(event, event.button - 1, released=True)
+            self._held = 0
+            self.release_mouse()
 
     def on_mouse_move(self, event: events.MouseMove) -> None:
+        if event.button and event.button != self._held:
+            return  # pressed somewhere else, so this program never saw the press
         mode = self.screen_model.mode
-        button = event.button - 1 if 1 <= event.button <= 3 else 3  # 3: none held
+        button = event.button - 1 if event.button else 3  # 3: none held
         if emulator.MOUSE_MOTION not in mode and (emulator.MOUSE_DRAG not in mode or button == 3):
             return
-        cell = event.get_content_offset(self)
+        cell = self._mouse_position(event)
         if cell != self._mouse_cell:
             self._mouse_cell = cell
             self._mouse_report(event, 32 + button)
