@@ -238,8 +238,7 @@ class Emulator:
     def _text(self, text: str) -> None:
         if text:
             self._stream.feed(text)
-            if text[-1].isprintable():
-                self._last = text[-1]
+            self._last = next((char for char in reversed(text) if wcwidth(char) > 0), self._last)
 
     def _sequence(self, match: re.Match) -> None:
         screen = self.screen
@@ -264,6 +263,8 @@ class Emulator:
             return
         if ":" in params:
             params = _flatten_subparameters(params)
+            if params is None:
+                return
         numbers = [int(part or 0) for part in params.split(";")]
         if final not in "bchlmns":
             screen.end_pending_wrap()
@@ -295,7 +296,7 @@ class Emulator:
             self._stream.feed(f"\x1b[{params}{final}")
 
 
-def _flatten_subparameters(params: str) -> str:
+def _flatten_subparameters(params: str) -> str | None:
     """Rewrite ``38:2::r:g:b`` style colours and drop styles such as ``4:3``."""
     parts = []
     for part in params.split(";"):
@@ -310,4 +311,4 @@ def _flatten_subparameters(params: str) -> str:
                 parts.extend([sub[0], sub[1], sub[2]])
         elif sub[0] != "58":
             parts.append("24" if sub[:2] == ["4", "0"] else sub[0])
-    return ";".join(parts)
+    return ";".join(parts) if parts else None

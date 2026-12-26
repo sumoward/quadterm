@@ -161,6 +161,8 @@ class PosixPty(BasePty):
             if not data:
                 break
             self._push(decoder.decode(data))
+        if tail := decoder.decode(b"", final=True):
+            self._push(tail)
         # This thread owns the descriptor, so its number cannot be reused under a read.
         with self._fd_lock:
             os.close(fd)
@@ -199,7 +201,10 @@ class PosixPty(BasePty):
             os.killpg(self._process.pid, signal.SIGHUP)
             self._process.wait(0.5)
         except subprocess.TimeoutExpired:
-            os.killpg(self._process.pid, signal.SIGKILL)
+            try:
+                os.killpg(self._process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             self._process.wait()
         except ProcessLookupError:
             pass
