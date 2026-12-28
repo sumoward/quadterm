@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check that the release tag matches the package version
+        run: |
+          version=$(PYTHONPATH=src python -c 'import quadterm; print(quadterm.__version__)')
+          test "$GITHUB_REF" = "refs/tags/v$version" || {
+            echo "::error::Publish from tag v$version, not $GITHUB_REF"
+            exit 1
+          }
       - run: python -m pip install build
       - run: python -m build
       - uses: actions/upload-artifact@v4
